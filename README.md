@@ -1,0 +1,1 @@
+# comparador-step-bom.
