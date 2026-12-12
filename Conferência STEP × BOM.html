@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Conferência STEP × BOM</title>
+<meta name="claude:search" content="Ferramenta para conferir a lista de materiais (BOM em PDF) contra a estrutura de um modelo STEP do SolidWorks. Arraste o STEP e o PDF, veja lado a lado as quantidades de cada componente, com divergências em vermelho, e baixe a planilha Excel. Também chamada de comparador de BOM ou checagem de projeto.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b2330;--mut:#667085;--bd:#d0d5dd;--pri:#1f3864;--red:#ffc7ce;--redt:#9c0006;--yel:#ffeb9c;--yelt:#7f6000;--grn:#e2f0d9;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161c;--card:#1c222b;--tx:#e8ecf2;--mut:#98a2b3;--bd:#3a4350;--pri:#7fa6e8;--red:#5a1f26;--redt:#ffb3ba;--yel:#51431a;--yelt:#ffe08a;--grn:#1f3a22}}
+:root[data-theme="dark"]{--bg:#12161c;--card:#1c222b;--tx:#e8ecf2;--mut:#98a2b3;--bd:#3a4350;--pri:#7fa6e8;--red:#5a1f26;--redt:#ffb3ba;--yel:#51431a;--yelt:#ffe08a;--grn:#1f3a22}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px;color:var(--pri)}p.s{margin:0 0 14px;color:var(--mut);font-size:13px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:600px){.g{grid-template-columns:1fr}}
+.dz{background:var(--card);border:2px dashed var(--bd);border-radius:10px;padding:18px;text-align:center;cursor:pointer}
+.dz.on{border-style:solid;border-color:var(--pri)}.dz b{display:block;margin-bottom:4px}.dz span{color:var(--mut);font-size:13px;word-break:break-all}
+button{background:var(--pri);color:var(--card);border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}button.sec{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+#msg{color:var(--mut);font-size:13px}#msg.err{color:var(--redt)}
+.k{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.k div{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 12px;font-size:13px}.k b{font-size:18px;display:block}
+.w{overflow-x:auto;background:var(--card);border:1px solid var(--bd);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:760px}th,td{padding:6px 10px;border-bottom:1px solid var(--bd);text-align:left;font-size:13px}
+th{background:var(--pri);color:var(--card);position:sticky;top:0}td.n{text-align:center;font-variant-numeric:tabular-nums}
+tr.r td{background:var(--red);color:var(--redt);font-weight:600}tr.y td{background:var(--yel);color:var(--yelt)}tr.o td{background:var(--grn)}
+.lg{font-size:12px;color:var(--mut);margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Conferência STEP × BOM</h1>
+<p class="s">Compara as quantidades de cada componente do modelo STEP com a BOM em PDF. Os arquivos são lidos no seu navegador e não são enviados a lugar nenhum.</p>
+<div class="g">
+<div class="dz" id="d1"><b>1. Modelo STEP</b><span id="n1">Clique ou arraste o arquivo .STEP</span><input type="file" id="f1" accept=".step,.stp" hidden></div>
+<div class="dz" id="d2"><b>2. BOM em PDF</b><span id="n2">Clique ou arraste o arquivo .pdf</span><input type="file" id="f2" accept=".pdf" hidden></div>
+</div>
+<div class="bar"><button id="go" disabled>Comparar</button><button id="xl" class="sec" disabled>Baixar Excel</button>
+<label><input type="checkbox" id="only"> só divergências</label><span id="msg"></span></div>
+<div class="k" id="k" hidden></div>
+<div class="w"><table id="t" hidden><thead><tr><th>Código</th><th>Descrição (BOM)</th><th>Qtd STEP</th><th>Qtd BOM</th><th>Dif.</th><th>Status</th><th>Nome no STEP</th></tr></thead><tbody></tbody></table></div>
+<p class="lg" id="lg" hidden>Vermelho: quantidade diferente, item só no STEP ou peça fabricada que está na BOM e não no STEP. Amarelo: item comprado ou kit da BOM que normalmente não é modelado. Verde: confere.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>
+const CODE=/^[A-Z]{2,4}\d{4,6}[A-Z]*\d*/, HW=/^(PAR|POR|ARR|PIN|MTP|SRV|EMB|CAM|REB|INS|KIT|ACE)/;
+const base=n=>{const m=CODE.exec(n);return m?m[0]:n};
+function parseStep(t){
+  const prod={},pdf={},pd={},nau=[];
+  const re=/#(\d+)\s*=\s*(NEXT_ASSEMBLY_USAGE_OCCURRENCE|PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?|PRODUCT_DEFINITION|PRODUCT)\s*\(([^;]*)\)\s*;/g;
+  let m;
+  while((m=re.exec(t))){
+    const id=+m[1],k=m[2],a=m[3],r=(a.match(/#\d+/g)||[]).map(x=>+x.slice(1));
+    if(k==='PRODUCT'){const s=/'([^']*)'/.exec(a);prod[id]=s?s[1]:''}
+    else if(k.startsWith('PRODUCT_DEFINITION_FORMATION'))pdf[id]=r[r.length-1];
+    else if(k==='PRODUCT_DEFINITION')pd[id]=r[0];
+    else nau.push([r[0],r[1]]);
+  }
+  const nm=x=>prod[pdf[pd[x]]],kids={},ch=new Set();
+  for(const [a,b] of nau){const p=nm(a),c=nm(b);if(p==null||c==null)continue;(kids[p]=kids[p]||[]).push(c);ch.add(c)}
+  const roots=Object.keys(kids).filter(k=>!ch.has(k)).sort((x,y)=>kids[y].length-kids[x].length);
+  if(!roots.length)throw new Error('Estrutura de montagem não encontrada no STEP (exportado como corpo único?)');
+  const cnt={};const walk=n=>{cnt[n]=(cnt[n]||0)+1;(kids[n]||[]).forEach(walk)};walk(roots[0]);
+  const q={},names={};
+  for(const [n,c] of Object.entries(cnt)){const b=base(n);q[b]=(q[b]||0)+c;(names[b]=names[b]||[]).push(n+(n!==b?' ('+c+')':''))}
+  return {q,names,root:roots[0]};
+}
+function parseBom(lines){
+  const bom={};
+  for(const l of lines){
+    const m=/^\s*([A-Z]{2,4}\d{4,6}[A-Z]*\d*)\s+(\d+,\d+)\s+(.*)$/.exec(l);
+    if(!m)continue;
+    const q=parseFloat(m[2].replace(',','.')),d=m[3].replace(/^(?:X\s+)*\d+,\d+\s+/,'').slice(0,70);
+    if(bom[m[1]])bom[m[1]].q+=q;else bom[m[1]]={q,d};
+  }
+  return bom;
+}
+function compare(step,bom){
+  const rows=[];
+  for(const c in bom){const s=step.q[c],b=bom[c].q;
+    let st=s==null?'Só na BOM':Math.abs(s-b)<.005?'OK':'DIVERGE';
+    rows.push({c,d:bom[c].d,s,b,st,n:(step.names[c]||[]).join('; '),y:st==='Só na BOM'&&HW.test(c)});}
+  for(const c in step.q)if(!(c in bom))rows.push({c,d:'(não consta na BOM)',s:step.q[c],b:null,st:'Só no STEP',n:step.names[c].join('; '),y:false});
+  return rows;
+}
+
+const $=id=>document.getElementById(id);let files={},rows=[],rootName='';
+const msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'err':''};
+window.addEventListener('error',e=>msg('Erro na página: '+(e.message||'script não carregou'),1));
+window.addEventListener('unhandledrejection',e=>msg('Erro: '+((e.reason&&e.reason.message)||e.reason),1));
+window.addEventListener('load',()=>{const f=[];if(typeof pdfjsLib==='undefined')f.push('leitor de PDF');if(typeof ExcelJS==='undefined')f.push('gerador de Excel');if(f.length)msg('Não carregou: '+f.join(' e ')+'. Verifique a conexão e recarregue.',1)});
+function pick(n){const d=$('d'+n),f=$('f'+n);d.onclick=()=>f.click();
+ d.ondragover=e=>e.preventDefault();d.ondrop=e=>{e.preventDefault();set(n,e.dataTransfer.files[0])};
+ f.onchange=()=>set(n,f.files[0])}
+function set(n,f){if(!f)return;files[n]=f;$('n'+n).textContent=f.name+' ('+(f.size/1048576).toFixed(1)+' MB)';$('d'+n).classList.add('on');$('go').disabled=!(files[1]&&files[2])}
+pick(1);pick(2);
+const readText=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsText(f,'ISO-8859-1')});
+async function pdfLines(f){
+ if(!window.pdfjsWorker&&window['pdfjs-dist/build/pdf.worker'])window.pdfjsWorker=window['pdfjs-dist/build/pdf.worker'];
+ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const doc=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,out=[];
+ for(let p=1;p<=doc.numPages;p++){
+  const pg=await doc.getPage(p),vp=pg.getViewport({scale:1}),tc=await pg.getTextContent();
+  const its=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform);return [t[4],t[5],i.str.trim()]}).sort((a,b)=>a[1]-b[1]);
+  let cur=[],ly=null;const flush=()=>{if(cur.length)out.push(cur.sort((a,b)=>a[0]-b[0]).map(x=>x[2]).join(' '));cur=[]};
+  for(const it of its){if(ly!==null&&Math.abs(it[1]-ly)>3)flush();if(!cur.length)ly=it[1];cur.push(it)}
+  flush();
+ }
+ return out;
+}
+$('go').onclick=async()=>{
+ try{
+  if(typeof pdfjsLib==='undefined')throw new Error('O leitor de PDF não carregou. Recarregue a página.');
+  $('go').disabled=true;msg('Lendo o STEP…');await new Promise(r=>setTimeout(r,30));
+  const step=parseStep(await readText(files[1]));rootName=step.root;
+  msg('Lendo a BOM…');const L=await pdfLines(files[2]),bom=parseBom(L);
+  if(!Object.keys(bom).length)throw new Error('Não encontrei itens na BOM. Linhas lidas do PDF ('+L.length+'): '+L.slice(0,5).join(' | ').slice(0,350));
+  rows=compare(step,bom);render();msg('Montagem: '+step.root)
+ }catch(e){msg(e.message,1)}finally{$('go').disabled=false}
+};
+const cls=r=>r.st==='OK'?'o':r.st==='Só na BOM'&&r.y?'y':'r';
+function render(){
+ const only=$('only').checked,tb=document.querySelector('#t tbody');tb.textContent='';
+ const cnt={o:0,y:0,r:0};rows.forEach(r=>cnt[cls(r)]++);
+ $('k').hidden=$('t').hidden=$('lg').hidden=false;$('xl').disabled=false;
+ $('k').innerHTML='';[['Itens',rows.length],['Conferem',cnt.o],['Divergências',cnt.r],['Comprados não modelados',cnt.y]].forEach(([a,b])=>{const d=document.createElement('div'),s=document.createElement('b');s.textContent=b;d.append(s,a);$('k').append(d)});
+ for(const r of rows){const c=cls(r);if(only&&c!=='r')continue;
+  const tr=document.createElement('tr');tr.className=c;
+  [r.c,r.d,r.s??'',r.b??'',r.s!=null&&r.b!=null?+(r.s-r.b).toFixed(3):'',r.st,r.n].forEach((v,i)=>{const td=document.createElement('td');td.textContent=v;if(i>=2&&i<=5)td.className='n';tr.append(td)});
+  tb.append(tr)}
+}
+$('only').onchange=()=>rows.length&&render();
+$('xl').onclick=async()=>{
+ const dl=await claude.use('downloads');if(!dl){msg('Download indisponível aqui. Abra a página no navegador.',1);return}
+ const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Comparação');
+ ws.addRow(['Código','Descrição (BOM)','Qtd modelo STEP','Qtd BOM (PDF)','Diferença','Status','Nome no STEP']).font={bold:true};
+ const fill={r:'FFFFC7CE',y:'FFFFEB9C',o:'FFE2F0D9'};
+ rows.forEach(r=>{const x=ws.addRow([r.c,r.d,r.s,r.b,r.s!=null&&r.b!=null?r.s-r.b:null,r.st,r.n]);
+  x.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:fill[cls(r)]}}})});
+ [16,50,14,14,12,13,40].forEach((w,i)=>ws.getColumn(i+1).width=w);
+ try{await dl.save({filename:'Comparacao_STEP_x_BOM_'+rootName+'.xlsx',data:await wb.xlsx.writeBuffer()})}catch(e){if(e&&e.code!=='declined')msg('Não foi possível salvar: '+(e.message||e.code),1)}
+};
+</script>
+</body>
+</html>
